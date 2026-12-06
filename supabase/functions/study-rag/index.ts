@@ -68,26 +68,32 @@ Deno.serve(async (req) => {
     if (body.action === 'index') {
       const { sourceType, sourceId, categoryId, title } = body;
       if (!['note', 'document'].includes(sourceType) || typeof sourceId !== 'string') return json({ error: 'Origen de contenido no válido.' }, 400);
-      const chunks = Array.isArray(body.chunks) ? body.chunks.filter((part: unknown) => typeof part === 'string').map((part: string) => part.trim()).filter(Boolean).slice(0, 80) : [];
+      const chunks = Array.isArray(body.chunks) ? body.chunks.map((part: unknown) => {
+        if (typeof part === 'string') return { content: part.trim(), pageNumber: null };
+        if (!part || typeof part !== 'object' || !('content' in part) || typeof part.content !== 'string') return null;
+        const pageNumber = 'pageNumber' in part && Number.isInteger(part.pageNumber) && Number(part.pageNumber) > 0
+          ? Number(part.pageNumber) : null;
+        return { content: part.content.trim(), pageNumber };
+      }).filter((part: { content: string; pageNumber: number | null } | null): part is { content: string; pageNumber: number | null } => Boolean(part?.content)).slice(0, 80) : [];
       const sourceField = sourceType === 'note' ? 'note_id' : 'document_id';
       if (!chunks.length) {
         const removed = await db.from('study_chunks').delete().eq('user_id', userId).eq(sourceField, sourceId);
         if (removed.error) throw removed.error;
         return json({ ok: true, indexed: 0, title: String(title || '') });
       }
-      if (chunks.some((part: string) => part.length > 12000)) return json({ error: 'Un fragmento excede el límite permitido.' }, 400);
+      if (chunks.some((part: { content: string }) => part.content.length > 12000)) return json({ error: 'Un fragmento excede el límite permitido.' }, 400);
 
-      const embedResult = await cloudflareRun(accountId, cloudflareToken, '@cf/baai/bge-m3', { text: chunks });
+      const embedResult = await cloudflareRun(accountId, cloudflareToken, '@cf/baai/bge-m3', { text: chunks.map((part: { content: string }) => part.content) });
       const vectors = embedResult?.data;
       if (!Array.isArray(vectors) || vectors.length !== chunks.length) throw new Error('Cloudflare devolvió embeddings incompletos.');
 
       const deleted = await db.from('study_chunks').delete().eq('user_id', userId).eq(sourceField, sourceId);
       if (deleted.error) throw deleted.error;
-      const rows = chunks.map((content: string, index: number) => ({
+      const rows = chunks.map((part: { content: string; pageNumber: number | null }, index: number) => ({
         user_id: userId, category_id: categoryId || null,
         note_id: sourceType === 'note' ? sourceId : null,
         document_id: sourceType === 'document' ? sourceId : null,
-        chunk_index: index, content, embedding: vectors[index],
+        chunk_index: index, content: part.content, page_number: part.pageNumber, embedding: vectors[index],
       }));
       const inserted = await db.from('study_chunks').insert(rows);
       if (inserted.error) throw inserted.error;
@@ -111,6 +117,10 @@ Deno.serve(async (req) => {
       if (matchError) throw matchError;
       const sources = (matches || []).filter((match: { similarity: number; keyword_match: boolean }) => match.similarity >= 0.2 || match.keyword_match);
       if (!sources.length) return json({ answer: 'No encontré fragmentos relacionados. Comprueba que guardaste el apunte después de activar el buscador y que estás consultando la categoría correcta.', sources: [] });
+      const sourceIds = sources.map((source: { id: string }) => source.id);
+      const { data: locations, error: locationError } = await db.from('study_chunks').select('id, page_number').in('id', sourceIds);
+      if (locationError) throw locationError;
+      const pageByChunk = new Map((locations || []).map((location: { id: string; page_number: number | null }) => [location.id, location.page_number]));
       const context = sources.map((source: { source_title: string; content: string }, index: number) => `[Fuente ${index + 1}: ${source.source_title}]\n${source.content}`).join('\n\n');
       const generated = await cloudflareRun(accountId, cloudflareToken, '@cf/meta/llama-3.2-3b-instruct', {
         messages: [
@@ -118,7 +128,7 @@ Deno.serve(async (req) => {
           { role: 'user', content: `PREGUNTA:\n${question}\n\nCONTEXTO:\n${context}` },
         ], max_tokens: 500, temperature: 0.2,
       });
-      return json({ answer: generated?.response || 'No se pudo generar una respuesta.', sources: sources.map((source: { source_title: string; content: string; similarity: number; document_id: string | null; note_id: string | null }) => ({ title: source.source_title, excerpt: source.content, similarity: source.similarity, documentId: source.document_id, noteId: source.note_id })) });
+      return json({ answer: generated?.response || 'No se pudo generar una respuesta.', sources: sources.map((source: { id: string; source_title: string; content: string; similarity: number; document_id: string | null; note_id: string | null }) => ({ title: source.source_title, excerpt: source.content, similarity: source.similarity, documentId: source.document_id, noteId: source.note_id, pageNumber: pageByChunk.get(source.id) || null })) });
     }
     return json({ error: 'Acción no reconocida.' }, 400);
   } catch (error) {

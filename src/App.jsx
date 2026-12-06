@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { supabase, supabaseConfigured } from './supabase.js';
-import { extractStudyText, splitIntoChunks } from './documentText.js';
+import { extractStudyPages, splitIntoChunks, splitPagesIntoChunks } from './documentText.js';
 
 const starterCategories = [
   { name: 'CCNA 200-301', description: 'Redes, switching, routing y seguridad.', color: '#5d7fa9' },
@@ -449,7 +449,7 @@ function App() {
     const indexed = await supabase.functions.invoke('study-rag', { body: {
       action: 'index', sourceType: 'note', sourceId: result.data.id,
       categoryId: result.data.category_id, title: result.data.title,
-      chunks: splitIntoChunks(noteText),
+      chunks: splitIntoChunks(noteText).map(content => ({ content, pageNumber: null })),
     } });
     setNotice(draftDeleteIssue || (indexed.error
       ? `Apunte guardado, pero no se pudo indexar: ${indexed.error.message}`
@@ -488,11 +488,11 @@ function App() {
       }
       await supabase.from('study_documents').update({ processing_status: 'processing', processing_error: null }).eq('id', documentId);
       try {
-        const extractedText = await extractStudyText(file);
+        const extractedPages = await extractStudyPages(file);
         const indexed = await supabase.functions.invoke('study-rag', { body: {
           action: 'index', sourceType: 'document', sourceId: documentId,
           categoryId: activeCategory === 'all' ? currentNote.category_id || null : activeCategory,
-          title: file.name, chunks: splitIntoChunks(extractedText),
+          title: file.name, chunks: splitPagesIntoChunks(extractedPages),
         } });
         if (indexed.error) throw new Error(indexed.error.message);
       } catch (error) {
@@ -505,10 +505,41 @@ function App() {
     setNotice(uploadIssue || 'Documentos guardados en tu biblioteca privada.');
   }
 
-  async function openDocument(doc) {
+  async function openDocument(doc, pageNumber = null) {
     const result = await supabase.storage.from('study-files').createSignedUrl(doc.storage_path, 60);
     if (result.error) setNotice(result.error.message);
-    else window.open(result.data.signedUrl, '_blank', 'noopener,noreferrer');
+    else {
+      const url = new URL(result.data.signedUrl);
+      if (Number.isInteger(pageNumber) && pageNumber > 0) url.hash = `page=${pageNumber}`;
+      window.open(url.toString(), '_blank', 'noopener,noreferrer');
+    }
+  }
+
+  async function reindexDocument(doc) {
+    setBusy(true); setNotice(`Reindexando ${doc.file_name}…`);
+    await supabase.from('study_documents').update({ processing_status: 'processing', processing_error: null }).eq('id', doc.id);
+    try {
+      const downloaded = await supabase.storage.from('study-files').download(doc.storage_path);
+      if (downloaded.error) throw downloaded.error;
+      const file = new File([downloaded.data], doc.file_name, { type: doc.mime_type || downloaded.data.type });
+      const pages = await extractStudyPages(file);
+      const indexed = await supabase.functions.invoke('study-rag', { body: {
+        action: 'index', sourceType: 'document', sourceId: doc.id,
+        categoryId: doc.category_id, title: doc.file_name,
+        chunks: splitPagesIntoChunks(pages),
+      } });
+      if (indexed.error) throw new Error(indexed.error.message);
+      if (indexed.data?.error) throw new Error(indexed.data.error);
+      await supabase.from('study_documents').update({ processing_status: 'ready', processing_error: null }).eq('id', doc.id);
+      setNotice(`${doc.file_name} reindexado con ubicaciones de página.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No se pudo reindexar el documento.';
+      await supabase.from('study_documents').update({ processing_status: 'error', processing_error: message }).eq('id', doc.id);
+      setNotice(`No se pudo reindexar ${doc.file_name}: ${message}`);
+    } finally {
+      setBusy(false);
+      await refreshLibrary();
+    }
   }
 
   async function openRagSource(source) {
@@ -528,7 +559,7 @@ function App() {
     if (source.documentId) {
       const doc = documents.find(item => item.id === source.documentId);
       if (!doc) { setNotice('No se encontró el documento de esta fuente en tu biblioteca.'); return; }
-      await openDocument(doc);
+      await openDocument(doc, source.pageNumber);
     }
   }
 
@@ -590,7 +621,7 @@ function App() {
           <section className="rag-panel">
             <div className="rag-heading"><span>✦</span><div><strong>Pregunta a tu biblioteca</strong><small>Respuestas basadas en tus notas y documentos privados.</small></div></div>
             <form className="rag-form" onSubmit={askLibrary}><input value={question} onChange={e => setQuestion(e.target.value)} placeholder="Ej.: ¿Cómo se calcula una subred IPv6?" aria-label="Pregunta para tu biblioteca" maxLength={1200} /><button className="btn btn-primary" disabled={asking || !question.trim()}>{asking ? 'Buscando…' : 'Preguntar'}</button></form>
-            {ragAnswer && <div className="rag-answer" role="status"><MarkdownContent text={ragAnswer} className="rag-markdown" />{ragSources.length > 0 && <div className="rag-source-list"><strong>Fuentes usadas</strong>{ragSources.map((source, index) => <div className="rag-source-item" key={`${source.noteId || source.documentId || source.title}-${index}`}><div className="rag-source-heading"><span>[{index + 1}] {source.title}</span><button type="button" className="rag-source-open" onClick={() => openRagSource(source)}>{source.noteId ? 'Abrir apunte' : 'Abrir documento'} ↗</button></div>{source.excerpt && <details><summary>Ver fragmento consultado</summary><MarkdownContent text={source.excerpt} /></details>}</div>)}</div>}</div>}
+            {ragAnswer && <div className="rag-answer" role="status"><MarkdownContent text={ragAnswer} className="rag-markdown" />{ragSources.length > 0 && <div className="rag-source-list"><strong>Fuentes usadas</strong>{ragSources.map((source, index) => <div className="rag-source-item" key={`${source.noteId || source.documentId || source.title}-${index}`}><div className="rag-source-heading"><span>[{index + 1}] {source.title}{source.pageNumber ? ` · pág. ${source.pageNumber}` : source.noteId ? ' · apunte' : ''}</span><button type="button" className="rag-source-open" onClick={() => openRagSource(source)}>{source.noteId ? 'Abrir apunte' : source.pageNumber ? `Abrir pág. ${source.pageNumber}` : 'Abrir documento'} ↗</button></div>{source.excerpt && <details open={Boolean(source.noteId)}><summary>{source.noteId ? 'Fragmento citado del apunte' : 'Ver fragmento citado'}</summary><MarkdownContent text={source.excerpt} /></details>}</div>)}</div>}</div>}
           </section>
           {visibleDrafts.length > 0 && <section className="drafts-panel"><div className="drafts-heading"><div><h2>Borradores</h2><p>Guardados automáticamente y sincronizados con tu cuenta.</p></div><span>{visibleDrafts.length}</span></div><div className="drafts-list">{visibleDrafts.map(draft => <button type="button" className={`draft-row ${currentDraftId === draft.id ? 'selected' : ''}`} key={draft.id} onClick={() => openDraft(draft)}><span className="draft-icon">✎</span><span className="draft-row-main"><strong>{draft.title.trim() || 'Borrador sin título'}</strong><small>{draft.body.trim().slice(0, 100) || 'Empieza a redactar este apunte…'}</small></span><span className="draft-row-meta">{draft.note_id ? 'Cambios pendientes' : 'Nuevo apunte'}<small>{new Date(draft.updated_at).toLocaleDateString('es')}</small></span></button>)}</div></section>}
           <div className="notes-list">{visibleNotes.length ? visibleNotes.map(note => {
@@ -598,7 +629,7 @@ function App() {
             return <button key={note.id} className={`note-row ${currentNote.id === note.id ? 'selected' : ''}`} onClick={() => openNote(note)}><span className="note-file-icon">▤</span><span className="note-row-main"><strong>{note.title || 'Sin título'}</strong><span>{note.body?.slice(0, 115) || 'Apunte sin contenido todavía'}</span></span><span className="note-row-meta">{category?.name || 'Sin categoría'}<small>{new Date(note.updated_at).toLocaleDateString('es')}</small></span><span className={`visibility-pill ${note.visibility}`}>{note.visibility === 'public' ? 'Público' : 'Privado'}</span></button>;
           }) : visibleDrafts.length === 0 && <div className="empty-state"><div className="empty-illustration">▤</div><h2>Aún no hay apuntes</h2><p>Crea el primer apunte de esta categoría para empezar a construir tu biblioteca.</p><button className="btn btn-outline-primary" onClick={startNewNote}>Crear un apunte</button></div>}</div>
           <div className="documents-panel"><div className="documents-heading"><div><h2>Documentos</h2><p>Archivos privados; indexamos PDF, TXT y MD.</p></div><label className="btn btn-outline-primary btn-sm mb-0">＋ Subir archivo<input type="file" hidden multiple accept=".pdf,.txt,.md" onChange={uploadFiles} disabled={busy} /></label></div>
-            {visibleDocuments.length ? <div className="document-list">{visibleDocuments.map(doc => <div className="document-row" key={doc.id}><span className="doc-type">{doc.file_name.split('.').pop()?.slice(0, 4).toUpperCase()}</span><button className="document-name" onClick={() => openDocument(doc)}>{doc.file_name}<small>{(doc.size_bytes / 1024).toFixed(0)} KB · {doc.processing_status === 'ready' ? 'Indexado para búsqueda' : doc.processing_status === 'error' ? (doc.processing_error || 'No se pudo indexar') : doc.processing_status === 'processing' ? 'Procesando…' : 'Guardado'}</small></button><button className="icon-button" title="Eliminar documento" onClick={() => deleteDocument(doc)}>×</button></div>)}</div> : <div className="document-empty">Todavía no hay archivos. Súbelos para conservarlos de forma privada.</div>}
+            {visibleDocuments.length ? <div className="document-list">{visibleDocuments.map(doc => <div className="document-row" key={doc.id}><span className="doc-type">{doc.file_name.split('.').pop()?.slice(0, 4).toUpperCase()}</span><button className="document-name" onClick={() => openDocument(doc)}>{doc.file_name}<small>{(doc.size_bytes / 1024).toFixed(0)} KB · {doc.processing_status === 'ready' ? 'Indexado para búsqueda' : doc.processing_status === 'error' ? (doc.processing_error || 'No se pudo indexar') : doc.processing_status === 'processing' ? 'Procesando…' : 'Guardado'}</small></button><button className="icon-button" title="Reindexar para actualizar sus citas" aria-label={`Reindexar ${doc.file_name}`} disabled={busy} onClick={() => reindexDocument(doc)}>↻</button><button className="icon-button" title="Eliminar documento" onClick={() => deleteDocument(doc)}>×</button></div>)}</div> : <div className="document-empty">Todavía no hay archivos. Súbelos para conservarlos de forma privada.</div>}
           </div>
         </section>
 
