@@ -210,7 +210,23 @@ function PasswordRecoveryScreen({ onComplete }) {
   return <main className="auth-wrap"><section className="auth-card"><div className="brand-mark">EG</div><span className="eyebrow">RECUPERACIÓN DE CUENTA</span><h1>Elige una contraseña nueva</h1><p className="text-secondary">Usa al menos 6 caracteres.</p><form onSubmit={submit} className="mt-4"><label className="form-label" htmlFor="new-password">Nueva contraseña</label><input id="new-password" className="form-control" type="password" minLength="6" autoComplete="new-password" required disabled={saved} value={password} onChange={e => setPassword(e.target.value)} />{message && <div className="alert alert-info mt-3 mb-0" role="status">{message}</div>}<button className="btn btn-primary w-100 mt-4" disabled={busy || saved}>{busy ? 'Guardando…' : saved ? 'Contraseña guardada' : 'Guardar contraseña'}</button>{saved && <button type="button" className="btn btn-outline-primary w-100 mt-2" onClick={onComplete}>Volver a mi biblioteca</button>}</form></section></main>;
 }
 
+function ThemeToggle({ theme, onToggle, floating = false }) {
+  const nextTheme = theme === 'dark' ? 'light' : 'dark';
+  return <button
+    type="button"
+    className={`theme-toggle${floating ? ' theme-toggle-floating' : ''}`}
+    onClick={onToggle}
+    aria-label={`Cambiar a modo ${nextTheme === 'dark' ? 'oscuro' : 'claro'}`}
+    aria-pressed={theme === 'dark'}
+    title={`Cambiar a modo ${nextTheme === 'dark' ? 'oscuro' : 'claro'}`}
+  ><span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span><span>{theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}</span></button>;
+}
+
 function App() {
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem('estudio-guia-theme') === 'dark' ? 'dark' : 'light'; }
+    catch { return 'light'; }
+  });
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [passwordRecovery, setPasswordRecovery] = useState(false);
@@ -232,6 +248,13 @@ function App() {
   const [ragSources, setRagSources] = useState([]);
   const [asking, setAsking] = useState(false);
   const [notePreview, setNotePreview] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('estudio-guia-theme', theme); } catch { /* Theme still works for this session. */ }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme(current => current === 'dark' ? 'light' : 'dark');
 
   useEffect(() => {
     if (!supabaseConfigured) { setAuthReady(true); return undefined; }
@@ -541,11 +564,11 @@ function App() {
     setNotice('Enlace público copiado. La nota solo se verá mientras esté publicada.');
   }
 
-  if (getPublicNoteId() && supabaseConfigured) return <PublicNote />;
-  if (!supabaseConfigured) return <SetupNotice />;
-  if (!authReady) return <div className="loading-screen">Preparando tu biblioteca…</div>;
-  if (passwordRecovery && session) return <PasswordRecoveryScreen onComplete={() => setPasswordRecovery(false)} />;
-  if (!session) return <AuthScreen />;
+  if (getPublicNoteId() && supabaseConfigured) return <><ThemeToggle theme={theme} onToggle={toggleTheme} floating /><PublicNote /></>;
+  if (!supabaseConfigured) return <><ThemeToggle theme={theme} onToggle={toggleTheme} floating /><SetupNotice /></>;
+  if (!authReady) return <><ThemeToggle theme={theme} onToggle={toggleTheme} floating /><div className="loading-screen">Preparando tu biblioteca…</div></>;
+  if (passwordRecovery && session) return <><ThemeToggle theme={theme} onToggle={toggleTheme} floating /><PasswordRecoveryScreen onComplete={() => setPasswordRecovery(false)} /></>;
+  if (!session) return <><ThemeToggle theme={theme} onToggle={toggleTheme} floating /><AuthScreen /> </>;
 
   return <div className="app-shell">
     <aside className={`sidebar ${mobileMenu ? 'sidebar-open' : ''}`}>
@@ -559,7 +582,7 @@ function App() {
     {mobileMenu && <button className="mobile-scrim" aria-label="Cerrar menú" onClick={() => setMobileMenu(false)} />}
 
     <main className="main-area">
-      <header className="topbar"><button className="icon-button menu-toggle" onClick={() => setMobileMenu(true)} aria-label="Abrir menú">☰</button><div className="breadcrumbs">Biblioteca <span>/</span> {activeCategory === 'all' ? 'Todos los apuntes' : categories.find(c => c.id === activeCategory)?.name}</div><div className="topbar-spacer" /><span className="private-label"><span /> Privado</span></header>
+      <header className="topbar"><button className="icon-button menu-toggle" onClick={() => setMobileMenu(true)} aria-label="Abrir menú">☰</button><div className="breadcrumbs">Biblioteca <span>/</span> {activeCategory === 'all' ? 'Todos los apuntes' : categories.find(c => c.id === activeCategory)?.name}</div><div className="topbar-spacer" /><ThemeToggle theme={theme} onToggle={toggleTheme} /><span className="private-label"><span /> Privado</span></header>
       <div className="workspace">
         <section className="library-column">
           <div className="page-heading"><div><span className="eyebrow">ESPACIO DE ESTUDIO</span><h1>{activeCategory === 'all' ? 'Tu biblioteca' : categories.find(c => c.id === activeCategory)?.name}</h1><p>Guarda tus apuntes, documentos y prácticas en un solo lugar.</p></div><button className="btn btn-primary" onClick={startNewNote}>＋ Nuevo apunte</button></div>
