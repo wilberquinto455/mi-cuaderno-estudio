@@ -249,7 +249,9 @@ function App() {
   const [asking, setAsking] = useState(false);
   const [notePreview, setNotePreview] = useState(false);
   const [speechState, setSpeechState] = useState('idle');
-  const [speechRate, setSpeechRate] = useState(0.75);
+  const [speechRate, setSpeechRate] = useState(0.85);
+  const [englishVoices, setEnglishVoices] = useState([]);
+  const [selectedVoiceUri, setSelectedVoiceUri] = useState('');
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -257,6 +259,34 @@ function App() {
   }, [theme]);
 
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
+
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) return undefined;
+    const loadEnglishVoices = () => {
+      const voices = window.speechSynthesis.getVoices().filter(voice => /^en(-|_)/i.test(voice.lang));
+      setEnglishVoices(voices);
+      if (!voices.length) return;
+      let savedVoice = '';
+      try { savedVoice = localStorage.getItem('estudio-guia-english-voice') || ''; } catch { /* Keep the browser default. */ }
+      setSelectedVoiceUri(current => {
+        if (current && voices.some(voice => voice.voiceURI === current)) return current;
+        if (savedVoice && voices.some(voice => voice.voiceURI === savedVoice)) return savedVoice;
+        const preferred = [...voices].sort((left, right) => {
+          const score = voice => {
+            const name = voice.name.toLowerCase();
+            return (/natural|neural|google|microsoft|enhanced/.test(name) ? 100 : 0)
+              + (/^en-US$/i.test(voice.lang) ? 10 : 0)
+              - (/espeak|festival|mbrola/.test(name) ? 100 : 0);
+          };
+          return score(right) - score(left);
+        })[0];
+        return preferred?.voiceURI || voices[0].voiceURI;
+      });
+    };
+    loadEnglishVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', loadEnglishVoices);
+    return () => window.speechSynthesis.removeEventListener?.('voiceschanged', loadEnglishVoices);
+  }, []);
 
   useEffect(() => {
     window.speechSynthesis?.cancel();
@@ -634,9 +664,9 @@ function App() {
 
     window.speechSynthesis.cancel();
     const utterance = new window.SpeechSynthesisUtterance(spokenText);
-    const voices = window.speechSynthesis.getVoices();
-    const englishVoice = voices.find(voice => /^en-US$/i.test(voice.lang))
-      || voices.find(voice => /^en(-|_)/i.test(voice.lang));
+    const englishVoice = englishVoices.find(voice => voice.voiceURI === selectedVoiceUri)
+      || englishVoices.find(voice => /^en-US$/i.test(voice.lang))
+      || englishVoices[0];
     utterance.lang = englishVoice?.lang || 'en-US';
     if (englishVoice) utterance.voice = englishVoice;
     utterance.rate = speechRate;
@@ -693,7 +723,7 @@ function App() {
           </div>
         </section>
 
-        <aside className="editor-column"><div className="editor-top"><div><span className="eyebrow">EDITOR DE APUNTES</span><div className="editor-status">{draftStatus === 'saving' ? 'Guardando borrador…' : draftStatus === 'pending' ? 'Cambios pendientes de guardar…' : draftStatus === 'saved' ? 'Borrador sincronizado' : draftStatus === 'error' ? 'No se pudo guardar el borrador' : !draftsReady ? 'Ejecuta migración 004 para sincronizar borradores' : currentNote.id ? 'Cambios guardados al actualizar' : 'Nuevo apunte'}</div></div><div className="editor-top-actions">{isEnglishCategory && <div className="speech-controls"><button type="button" className="speech-button" onClick={toggleEnglishSpeech} disabled={!currentNote.body.trim()}>{speechState === 'speaking' ? 'Ⅱ Pausar' : speechState === 'paused' ? '▶ Continuar' : '🔊 Escuchar en inglés'}</button><label>Ritmo {speechRate.toFixed(2)}× <input aria-label="Ritmo de lectura en inglés" type="range" min="0.6" max="1" step="0.05" value={speechRate} onChange={event => setSpeechRate(Number(event.target.value))} /></label>{speechState !== 'idle' && <button type="button" className="speech-stop" onClick={stopEnglishSpeech}>Detener</button>}</div>}{currentNote.id && <button className="icon-button" title="Copiar enlace público" disabled={currentNote.visibility !== 'public'} onClick={copyPublicLink}>↗</button>}</div></div>
+        <aside className="editor-column"><div className="editor-top"><div><span className="eyebrow">EDITOR DE APUNTES</span><div className="editor-status">{draftStatus === 'saving' ? 'Guardando borrador…' : draftStatus === 'pending' ? 'Cambios pendientes de guardar…' : draftStatus === 'saved' ? 'Borrador sincronizado' : draftStatus === 'error' ? 'No se pudo guardar el borrador' : !draftsReady ? 'Ejecuta migración 004 para sincronizar borradores' : currentNote.id ? 'Cambios guardados al actualizar' : 'Nuevo apunte'}</div></div><div className="editor-top-actions">{isEnglishCategory && <div className="speech-controls"><button type="button" className="speech-button" onClick={toggleEnglishSpeech} disabled={!currentNote.body.trim()}>{speechState === 'speaking' ? 'Ⅱ Pausar' : speechState === 'paused' ? '▶ Continuar' : '🔊 Escuchar en inglés'}</button><select className="speech-voice-select" aria-label="Voz en inglés" value={selectedVoiceUri} onChange={event => { setSelectedVoiceUri(event.target.value); try { localStorage.setItem('estudio-guia-english-voice', event.target.value); } catch { /* The selection still works for this session. */ } }}><option value="">Voz automática</option>{englishVoices.map((voice, index) => <option value={voice.voiceURI} key={`${voice.voiceURI}-${index}`}>{voice.name} · {voice.lang}</option>)}</select><label>Ritmo {speechRate.toFixed(2)}× <input aria-label="Ritmo de lectura en inglés" type="range" min="0.7" max="1" step="0.05" value={speechRate} onChange={event => setSpeechRate(Number(event.target.value))} /></label>{speechState !== 'idle' && <button type="button" className="speech-stop" onClick={stopEnglishSpeech}>Detener</button>}</div>}{currentNote.id && <button className="icon-button" title="Copiar enlace público" disabled={currentNote.visibility !== 'public'} onClick={copyPublicLink}>↗</button>}</div></div>
           <form onSubmit={saveNote} className="note-form"><input className="note-title-input" value={currentNote.title} onChange={e => setCurrentNote({ ...currentNote, title: e.target.value })} onBlur={flushCurrentDraft} placeholder="Título del apunte" aria-label="Título" required maxLength={180} />
             <div className="editor-controls"><select className="form-select form-select-sm" value={currentNote.category_id || ''} onChange={e => setCurrentNote({ ...currentNote, category_id: e.target.value })} aria-label="Categoría"><option value="">Sin categoría</option>{categories.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}</select><select className="form-select form-select-sm visibility-select" value={currentNote.visibility} onChange={e => setCurrentNote({ ...currentNote, visibility: e.target.value })} aria-label="Visibilidad"><option value="private">Privado</option><option value="public">Publicado</option></select></div>
             <div className="markdown-editor-tabs" role="tablist" aria-label="Editor Markdown"><button type="button" role="tab" aria-selected={!notePreview} className={!notePreview ? 'active' : ''} onClick={() => setNotePreview(false)}>Redactar</button><button type="button" role="tab" aria-selected={notePreview} className={notePreview ? 'active' : ''} onClick={() => setNotePreview(true)}>Vista previa</button><span>Markdown: **negrita**, `código`, # título</span></div>
