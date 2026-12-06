@@ -248,11 +248,20 @@ function App() {
   const [ragSources, setRagSources] = useState([]);
   const [asking, setAsking] = useState(false);
   const [notePreview, setNotePreview] = useState(false);
+  const [speechState, setSpeechState] = useState('idle');
+  const [speechRate, setSpeechRate] = useState(0.75);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem('estudio-guia-theme', theme); } catch { /* Theme still works for this session. */ }
   }, [theme]);
+
+  useEffect(() => () => window.speechSynthesis?.cancel(), []);
+
+  useEffect(() => {
+    window.speechSynthesis?.cancel();
+    setSpeechState('idle');
+  }, [currentNote.id]);
 
   const toggleTheme = () => setTheme(current => current === 'dark' ? 'light' : 'dark');
 
@@ -308,6 +317,7 @@ function App() {
   ), [notes, activeCategory, search]);
 
   const currentCategory = categories.find(c => c.id === currentNote.category_id);
+  const isEnglishCategory = currentCategory?.name.toLocaleLowerCase().includes('ingl');
   const visibleDocuments = documents.filter(doc => activeCategory === 'all' || doc.category_id === activeCategory);
   const visibleDrafts = drafts.filter(draft => activeCategory === 'all' || draft.category_id === activeCategory);
   const persistedCurrentNote = currentNote.id ? notes.find(note => note.id === currentNote.id) : null;
@@ -595,6 +605,56 @@ function App() {
     setNotice('Enlace público copiado. La nota solo se verá mientras esté publicada.');
   }
 
+  function toggleEnglishSpeech() {
+    if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
+      setNotice('Este navegador no ofrece lectura de voz. Prueba con Chrome o Edge actualizado.');
+      return;
+    }
+    if (speechState === 'speaking') {
+      window.speechSynthesis.pause();
+      setSpeechState('paused');
+      return;
+    }
+    if (speechState === 'paused') {
+      window.speechSynthesis.resume();
+      setSpeechState('speaking');
+      return;
+    }
+
+    const spokenText = `${currentNote.title}. ${currentNote.body}`
+      .replace(/```[^\n]*\n?([\s\S]*?)```/g, '$1')
+      .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1')
+      .replace(/^\s{0,3}#{1,6}\s*/gm, '')
+      .replace(/^\s*>\s?/gm, '')
+      .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
+      .replace(/[|*_~`]/g, '')
+      .replace(/\n+/g, '. ')
+      .trim();
+    if (!spokenText) { setNotice('Escribe algo en el apunte antes de escucharlo.'); return; }
+
+    window.speechSynthesis.cancel();
+    const utterance = new window.SpeechSynthesisUtterance(spokenText);
+    const voices = window.speechSynthesis.getVoices();
+    const englishVoice = voices.find(voice => /^en-US$/i.test(voice.lang))
+      || voices.find(voice => /^en(-|_)/i.test(voice.lang));
+    utterance.lang = englishVoice?.lang || 'en-US';
+    if (englishVoice) utterance.voice = englishVoice;
+    utterance.rate = speechRate;
+    utterance.pitch = 1;
+    utterance.onend = () => setSpeechState('idle');
+    utterance.onerror = () => {
+      setSpeechState('idle');
+      setNotice('No se pudo reproducir la voz. Comprueba que el dispositivo tenga una voz en inglés instalada.');
+    };
+    setSpeechState('speaking');
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function stopEnglishSpeech() {
+    window.speechSynthesis?.cancel();
+    setSpeechState('idle');
+  }
+
   if (getPublicNoteId() && supabaseConfigured) return <><ThemeToggle theme={theme} onToggle={toggleTheme} floating /><PublicNote /></>;
   if (!supabaseConfigured) return <><ThemeToggle theme={theme} onToggle={toggleTheme} floating /><SetupNotice /></>;
   if (!authReady) return <><ThemeToggle theme={theme} onToggle={toggleTheme} floating /><div className="loading-screen">Preparando tu biblioteca…</div></>;
@@ -633,7 +693,7 @@ function App() {
           </div>
         </section>
 
-        <aside className="editor-column"><div className="editor-top"><div><span className="eyebrow">EDITOR DE APUNTES</span><div className="editor-status">{draftStatus === 'saving' ? 'Guardando borrador…' : draftStatus === 'pending' ? 'Cambios pendientes de guardar…' : draftStatus === 'saved' ? 'Borrador sincronizado' : draftStatus === 'error' ? 'No se pudo guardar el borrador' : !draftsReady ? 'Ejecuta migración 004 para sincronizar borradores' : currentNote.id ? 'Cambios guardados al actualizar' : 'Nuevo apunte'}</div></div>{currentNote.id && <button className="icon-button" title="Copiar enlace público" disabled={currentNote.visibility !== 'public'} onClick={copyPublicLink}>↗</button>}</div>
+        <aside className="editor-column"><div className="editor-top"><div><span className="eyebrow">EDITOR DE APUNTES</span><div className="editor-status">{draftStatus === 'saving' ? 'Guardando borrador…' : draftStatus === 'pending' ? 'Cambios pendientes de guardar…' : draftStatus === 'saved' ? 'Borrador sincronizado' : draftStatus === 'error' ? 'No se pudo guardar el borrador' : !draftsReady ? 'Ejecuta migración 004 para sincronizar borradores' : currentNote.id ? 'Cambios guardados al actualizar' : 'Nuevo apunte'}</div></div><div className="editor-top-actions">{isEnglishCategory && <div className="speech-controls"><button type="button" className="speech-button" onClick={toggleEnglishSpeech} disabled={!currentNote.body.trim()}>{speechState === 'speaking' ? 'Ⅱ Pausar' : speechState === 'paused' ? '▶ Continuar' : '🔊 Escuchar en inglés'}</button><label>Ritmo {speechRate.toFixed(2)}× <input aria-label="Ritmo de lectura en inglés" type="range" min="0.6" max="1" step="0.05" value={speechRate} onChange={event => setSpeechRate(Number(event.target.value))} /></label>{speechState !== 'idle' && <button type="button" className="speech-stop" onClick={stopEnglishSpeech}>Detener</button>}</div>}{currentNote.id && <button className="icon-button" title="Copiar enlace público" disabled={currentNote.visibility !== 'public'} onClick={copyPublicLink}>↗</button>}</div></div>
           <form onSubmit={saveNote} className="note-form"><input className="note-title-input" value={currentNote.title} onChange={e => setCurrentNote({ ...currentNote, title: e.target.value })} onBlur={flushCurrentDraft} placeholder="Título del apunte" aria-label="Título" required maxLength={180} />
             <div className="editor-controls"><select className="form-select form-select-sm" value={currentNote.category_id || ''} onChange={e => setCurrentNote({ ...currentNote, category_id: e.target.value })} aria-label="Categoría"><option value="">Sin categoría</option>{categories.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}</select><select className="form-select form-select-sm visibility-select" value={currentNote.visibility} onChange={e => setCurrentNote({ ...currentNote, visibility: e.target.value })} aria-label="Visibilidad"><option value="private">Privado</option><option value="public">Publicado</option></select></div>
             <div className="markdown-editor-tabs" role="tablist" aria-label="Editor Markdown"><button type="button" role="tab" aria-selected={!notePreview} className={!notePreview ? 'active' : ''} onClick={() => setNotePreview(false)}>Redactar</button><button type="button" role="tab" aria-selected={notePreview} className={notePreview ? 'active' : ''} onClick={() => setNotePreview(true)}>Vista previa</button><span>Markdown: **negrita**, `código`, # título</span></div>

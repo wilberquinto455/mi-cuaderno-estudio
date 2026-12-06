@@ -40,6 +40,8 @@
 :root[data-theme="dark"] .category-context strong,:root[data-theme="dark"] .editor-hint strong{color:#d4deea}
 :root[data-theme="dark"] .editor-hint{background:#202832;color:#afbdcc}
 :root[data-theme="dark"] .notice{background:#203442;color:#c2e1ef}
+:root[data-theme="dark"] .speech-controls{color:#aab7c6}
+:root[data-theme="dark"] .speech-button,:root[data-theme="dark"] .speech-stop{background:#202832;border-color:#3b4755;color:#dbe6f2}
 :root[data-theme="dark"] .rag-panel,:root[data-theme="dark"] .drafts-panel{background:#191f27;border-color:#303a47}
 :root[data-theme="dark"] .rag-heading{color:#a9bdd3}
 :root[data-theme="dark"] .rag-heading>span,:root[data-theme="dark"] .drafts-heading>span{background:#273443;color:#bdd1e7}
