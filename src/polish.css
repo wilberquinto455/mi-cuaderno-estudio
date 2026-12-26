@@ -1,0 +1,46 @@
+/* Ajustes de lectura y jerarquía para la biblioteca. */
+.library-column { background: linear-gradient(155deg, #f1f5fa, #f7f8fb 55%, #f0f4f8); }
+.page-heading h1 { font-size: clamp(28px, 2.2vw, 36px); letter-spacing: -.045em; }
+.page-heading p { color: #5c6f84; font-size: 14px; line-height: 1.5; }
+.sidebar { background: linear-gradient(165deg, #202730, #14191f 75%); }
+.sidebar-brand { padding-bottom: 30px; }
+.sidebar-brand .brand-mark { background: #dceafb; color: #31577f; }
+.side-link { font-size: 14px; }
+.side-link.active { background: #303c49; box-shadow: inset 3px 0 #8eb5e0; }
+.topbar { gap: 10px; }
+.search-field { max-width: 480px; height: 42px; }
+.search-field input { font-size: 13px; }
+.rag-panel, .drafts-panel { border-radius: 15px; border-color: #dce5ef; box-shadow: 0 4px 16px rgba(36, 58, 83, .045); }
+.rag-panel { padding: 19px; }
+.rag-heading { gap: 12px; }
+.rag-heading > span { width: 38px; height: 38px; border-radius: 12px; background: #e6effa; color: #456b9c; font-size: 19px; }
+.rag-heading strong { font-size: 15px; color: #304961; }
+.rag-heading small, .documents-heading p, .drafts-heading p { font-size: 12px; color: #61758b; }
+.rag-form { margin-top: 16px; }
+.rag-form input { font-size: 13px; padding: 10px 12px; border-radius: 9px; }
+.rag-form .btn, .page-heading .btn { font-size: 13px; border-radius: 9px; }
+.rag-answer { padding: 16px; margin-top: 15px; border: 1px solid #e0e8f1; border-radius: 11px; color: #344c64; background: #f4f7fb; font-size: 14px; line-height: 1.65; }
+.rag-markdown h1, .rag-markdown h2, .rag-markdown h3, .rag-markdown h4 { font-size: 1.18em; }
+.rag-source-list { gap: 8px; padding-top: 13px; margin-top: 15px; }
+.rag-source-list strong, .rag-source-heading > span { font-size: 12px; }
+.rag-source-item summary, .rag-source-open { font-size: 12px; }
+.rag-source-item .markdown-content { font-size: 13px; }
+.note-row-main strong, .document-name { font-size: 14px; }
+.note-row-main span, .note-row-meta, .document-name small { font-size: 12px; }
+.editor-column { padding: 30px; }
+.note-title-input { font-size: 25px; }
+.note-body-input, .note-body-preview { font-size: 15px; line-height: 1.75; }
+.editor-status, .editor-footer span, .editor-hint p, .category-context small { font-size: 11px; }
+.editor-controls .form-select, .markdown-editor-tabs button { font-size: 12px; }
+:root[data-theme="dark"] .library-column { background: linear-gradient(155deg, #151b23, #11151b 70%); }
+:root[data-theme="dark"] .sidebar { background: linear-gradient(165deg, #1b222b, #101318); }
+:root[data-theme="dark"] .rag-panel, :root[data-theme="dark"] .drafts-panel, :root[data-theme="dark"] .rag-answer { border-color: #344354; }
+:root[data-theme="dark"] .rag-heading strong { color: #e0e9f4; }
+:root[data-theme="dark"] .rag-heading > span { background: #293a50; color: #b4d0ef; }
+:root[data-theme="dark"] .page-heading p, :root[data-theme="dark"] .rag-heading small, :root[data-theme="dark"] .documents-heading p { color: #a9b8c9; }
+@media (max-width: 650px) {
+  .rag-panel { padding: 13px; }
+  .rag-answer { padding: 12px; font-size: 14px; }
+  .editor-column { padding: 22px 18px; }
+  .page-heading h1 { font-size: 28px; }
+}
